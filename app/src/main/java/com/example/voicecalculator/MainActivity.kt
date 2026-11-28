@@ -64,7 +64,6 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
     var formula by remember { mutableStateOf("") }
     var resultText by remember { mutableStateOf("0") }
 
-    // Wear OS 시스템 음성 인식기 런처
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -92,7 +91,6 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 상단: 음성 인식된 텍스트
             Text(
                 text = transcript,
                 color = Color(0xFF94A3B8),
@@ -102,7 +100,6 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // 중앙: 수식 및 계산 결과
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth()
@@ -125,7 +122,6 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
                 )
             }
 
-            // 하단: 마이크 버튼
             Button(
                 onClick = {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -136,7 +132,7 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
                     speechLauncher.launch(intent)
                 },
                 modifier = Modifier.size(56.dp),
-                colors = ButtonDefaults.primaryButtonColors(
+                colors = ButtonDefaults.buttonColors(
                     backgroundColor = Color(0xFF2563EB)
                 )
             ) {
@@ -145,10 +141,6 @@ fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
         }
     }
 }
-
-// ==========================================
-// 음성 수식 계산 엔진 (사칙연산, 평수, 원 계산)
-// ==========================================
 
 data class CalculationResult(
     val formula: String,
@@ -159,9 +151,8 @@ data class CalculationResult(
 const val PYEONG_TO_M2 = 3.305785
 
 fun processVoiceInput(input: String): CalculationResult {
-    var text = input.trim()
+    val text = input.trim()
 
-    // 1. 가로/세로 m 평수 계산 (예: "가로 4m 세로 3m 몇 평?")
     val whRegex = "(?:가로\\s*([0-9.]+|[가-힣]+).*?세로\\s*([0-9.]+|[가-힣]+))|(?:세로\\s*([0-9.]+|[가-힣]+).*?가로\\s*([0-9.]+|[가-힣]+))".toRegex()
     val whMatch = whRegex.find(text)
     if (whMatch != null) {
@@ -180,7 +171,6 @@ fun processVoiceInput(input: String): CalculationResult {
         }
     }
 
-    // 2. 평수 ⇄ 제곱미터 변환
     if (text.contains("몇 평") || text.contains("몇평")) {
         val m2Regex = "([0-9.]+|[가-힣]+)\\s*(?:제곱미터|미터|헤베|m2|M2)".toRegex()
         val mMatch = m2Regex.find(text)
@@ -211,7 +201,6 @@ fun processVoiceInput(input: String): CalculationResult {
         }
     }
 
-    // 3. 원 계산 (반지름, 지름)
     val radRegex = "(?:반지름|반경)\\s*([0-9.]+|[가-힣]+)".toRegex()
     val radMatch = radRegex.find(text)
     if (radMatch != null) {
@@ -242,7 +231,6 @@ fun processVoiceInput(input: String): CalculationResult {
         }
     }
 
-    // 4. 일반 사칙연산 (대단위 만, 억, 조 및 곱하기 지원)
     return evaluateMathExpression(text)
 }
 
@@ -295,49 +283,3 @@ fun parseKoreanNumber(raw: String): Double {
                 currentSection += (if (currentSmall == 0.0) 1.0 else currentSmall) * unit
                 currentSmall = 0.0
             }
-        }
-    }
-    result += currentSection + currentSmall
-    return if (result == 0.0) 1.0 else result
-}
-
-fun evaluateMathExpression(input: String): CalculationResult {
-    var s = input.replace(",", "")
-    s = s.replace("는 뭐야", "").replace("얼마야", "").replace("계산해줘", "").replace("는", "")
-    s = s.replace("원", "").replace("개", "").replace("명", "")
-
-    s = s.replace("곱하기", "*").replace("곱해", "*").replace("배", "*").replace("x", "*")
-    s = s.replace("더하기", "+").replace("더해", "+").replace("플러스", "+")
-    s = s.replace("빼기", "-").replace("마이너스", "-").replace("빼", "-")
-    s = s.replace("나누기", "/").replace("나눠", "/")
-
-    // 연산자 기준 분리
-    val opRegex = "[+\\-*/]".toRegex()
-    val opMatch = opRegex.find(s) ?: return CalculationResult("", "다시 말씀해 주세요", "수식을 이해하지 못했습니다.")
-
-    val op = opMatch.value
-    val parts = s.split(op)
-    if (parts.size >= 2) {
-        val num1 = parseKoreanNumber(parts[0])
-        val num2 = parseKoreanNumber(parts[1])
-
-        val ans = when (op) {
-            "+" -> num1 + num2
-            "-" -> num1 - num2
-            "*" -> num1 * num2
-            "/" -> if (num2 != 0.0) num1 / num2 else 0.0
-            else -> 0.0
-        }
-
-        val displayAns = if (ans % 1.0 == 0.0) String.format("%,d", ans.toLong()) else String.format("%.2f", ans)
-        val opSymbol = when (op) { "*" -> "×"; "/" -> "÷"; else -> op }
-
-        return CalculationResult(
-            formula = "${parts[0].trim()} $opSymbol ${parts[1].trim()} =",
-            result = displayAns,
-            voice = "정답은 ${displayAns}입니다."
-        )
-    }
-
-    return CalculationResult("", "계산 불가", "계산할 수 없습니다.")
-}
