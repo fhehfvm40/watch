@@ -1,6 +1,7 @@
 package com.example.voicecalculator
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -13,7 +14,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,14 +25,100 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.*
+
+// 계산 기록 데이터 모델
+data class HistoryItem(
+    val id: Long = System.currentTimeMillis(),
+    val formula: String,
+    val result: String,
+    val time: String
+)
+
+// SharedPreferences를 활용한 영구 저장소 매니저
+object HistoryManager {
+    private const val PREF_NAME = "calc_history_pref"
+    private const val KEY_HISTORY = "history_list"
+
+    fun load(context: Context): List<HistoryItem> {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val jsonStr = sp.getString(KEY_HISTORY, "[]") ?: "[]"
+        val list = mutableListOf<HistoryItem>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                list.add(
+                    HistoryItem(
+                        id = obj.optLong("id", System.currentTimeMillis()),
+                        formula = obj.optString("formula", ""),
+                        result = obj.optString("result", ""),
+                        time = obj.optString("time", "")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
+    fun saveItem(context: Context, formula: String, result: String): List<HistoryItem> {
+        val current = load(context).toMutableList()
+        val timeFormat = SimpleDateFormat("MM/dd HH:mm", Locale.KOREA)
+        val newItem = HistoryItem(
+            id = System.currentTimeMillis(),
+            formula = formula,
+            result = result,
+            time = timeFormat.format(Date())
+        )
+        current.add(0, newItem)
+        if (current.size > 50) {
+            current.removeAt(current.size - 1)
+        }
+        persist(context, current)
+        return current
+    }
+
+    fun deleteItem(context: Context, id: Long): List<HistoryItem> {
+        val current = load(context).toMutableList()
+        current.removeAll { it.id == id }
+        persist(context, current)
+        return current
+    }
+
+    fun clearAll(context: Context): List<HistoryItem> {
+        persist(context, emptyList())
+        return emptyList()
+    }
+
+    private fun persist(context: Context, list: List<HistoryItem>) {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val arr = JSONArray()
+        for (item in list) {
+            val obj = JSONObject().apply {
+                put("id", item.id)
+                put("formula", item.formula)
+                put("result", item.result)
+                put("time", item.time)
+            }
+            arr.put(obj)
+        }
+        sp.edit().putString(KEY_HISTORY, arr.toString()).apply()
+    }
+}
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
@@ -40,10 +130,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var formulaState = mutableStateOf("")
     private var resultState = mutableStateOf("0")
     private var isListeningState = mutableStateOf(false)
+    private var historyState = mutableStateOf<List<HistoryItem>>(emptyList())
+    private var showHistoryState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
+
+        // 저장된 계산 기록 불러오기
+        historyState.value = HistoryManager.load(this)
 
         // 마이크 권한 요청
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -54,13 +149,28 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         initSpeechRecognizer()
 
         setContent {
-            VoiceCalculatorApp(
-                transcript = transcriptState.value,
-                formula = formulaState.value,
-                resultText = resultState.value,
-                isListening = isListeningState.value,
-                onMicClick = { toggleListening() }
-            )
+            if (showHistoryState.value) {
+                HistoryScreen(
+                    historyList = historyState.value,
+                    onBack = { showHistoryState.value = false },
+                    onDeleteItem = { id ->
+                        historyState.value = HistoryManager.deleteItem(this@MainActivity, id)
+                    },
+                    onClearAll = {
+                        historyState.value = HistoryManager.clearAll(this@MainActivity)
+                    }
+                )
+            } else {
+                VoiceCalculatorApp(
+                    transcript = transcriptState.value,
+                    formula = formulaState.value,
+                    resultText = resultState.value,
+                    isListening = isListeningState.value,
+                    historyCount = historyState.value.size,
+                    onMicClick = { toggleListening() },
+                    onHistoryClick = { showHistoryState.value = true }
+                )
+            }
         }
     }
 
@@ -96,6 +206,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             formulaState.value = f
                             resultState.value = r
                             tts?.speak(v, TextToSpeech.QUEUE_FLUSH, null, null)
+
+                            // 유효한 계산 결과는 히스토리에 자동 저장
+                            if (r.isNotEmpty() && r != "계산 불가" && r != "다시 말씀해 주세요") {
+                                historyState.value = HistoryManager.saveItem(this@MainActivity, f, r)
+                            }
                         }
                     }
 
@@ -144,7 +259,9 @@ fun VoiceCalculatorApp(
     formula: String,
     resultText: String,
     isListening: Boolean,
-    onMicClick: () -> Unit
+    historyCount: Int,
+    onMicClick: () -> Unit,
+    onHistoryClick: () -> Unit
 ) {
     Scaffold(
         modifier = Modifier
@@ -154,17 +271,17 @@ fun VoiceCalculatorApp(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = transcript,
                 color = if (isListening) Color(0xFFEF4444) else Color(0xFF94A3B8),
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
             )
 
             Column(
@@ -183,22 +300,195 @@ fun VoiceCalculatorApp(
                 Text(
                     text = resultText,
                     color = Color.White,
-                    fontSize = if (resultText.length > 8) 20.sp else 28.sp,
+                    fontSize = if (resultText.length > 8) 18.sp else 26.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
             }
 
-            // 원형 마이크 버튼 (듣는 중일 때 빨간색으로 변경, 구글 화면 안 뜸)
-            Box(
+            // 하단 버튼 영역: 마이크 버튼 & 계산 기록(📋) 버튼
+            Row(
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(if (isListening) Color(0xFFDC2626) else Color(0xFF2563EB))
-                    .clickable { onMicClick() },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = "🎤", fontSize = 24.sp)
+                // 원형 마이크 버튼
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(if (isListening) Color(0xFFDC2626) else Color(0xFF2563EB))
+                        .clickable { onMicClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "🎤", fontSize = 22.sp)
+                }
+
+                Spacer(modifier = Modifier.width(14.dp))
+
+                // 계산 기록 버튼 (저장된 개수 표시)
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF334155))
+                        .clickable { onHistoryClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(text = "📋", fontSize = 13.sp)
+                        Text(
+                            text = "$historyCount",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 계산 기록 관리 화면
+@Composable
+fun HistoryScreen(
+    historyList: List<HistoryItem>,
+    onBack: () -> Unit,
+    onDeleteItem: (Long) -> Unit,
+    onClearAll: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0F19))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 상단 바: 뒤로가기 / 제목 / 전체 삭제
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 뒤로가기 버튼
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF334155))
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "◀", color = Color.White, fontSize = 11.sp)
+                }
+
+                Text(
+                    text = "기록 (${historyList.size})",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                // 전체 삭제 버튼
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(if (historyList.isNotEmpty()) Color(0xFF7F1D1D) else Color(0xFF1E293B))
+                        .clickable { if (historyList.isNotEmpty()) onClearAll() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "🗑️", fontSize = 12.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if (historyList.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "저장된 기록이 없습니다",
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    items(historyList, key = { it.id }) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (item.formula.isNotEmpty()) {
+                                    Text(
+                                        text = item.formula,
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = item.result,
+                                    color = Color(0xFF60A5FA),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.time,
+                                    color = Color(0xFF475569),
+                                    fontSize = 8.sp
+                                )
+                            }
+
+                            // 개별 삭제 버튼
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF334155))
+                                    .clickable { onDeleteItem(item.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = "✕", color = Color(0xFFF87171), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
