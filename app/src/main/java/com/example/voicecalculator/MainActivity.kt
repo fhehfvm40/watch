@@ -235,22 +235,22 @@ fun processVoiceInput(input: String): CalculationResult {
 }
 
 fun parseKoreanNumber(raw: String): Double {
-    var s = raw.replace(",", "").trim()
+    val s = raw.replace(",", "").trim()
     s.toDoubleOrNull()?.let { return it }
 
     val smallMap = mapOf(
-        '영' to 0, '공' to 0, '일' to 1, '하나' to 1,
-        '이' to 2, '둘' to 2, '삼' to 3, '셋' to 3,
-        '사' to 4, '넷' to 4, '오' to 5, '육' to 6,
-        '칠' to 7, '팔' to 8, '구' to 9
+        "영" to 0, "공" to 0, "일" to 1, "하나" to 1,
+        "이" to 2, "둘" to 2, "삼" to 3, "셋" to 3,
+        "사" to 4, "넷" to 4, "오" to 5, "육" to 6,
+        "칠" to 7, "팔" to 8, "구" to 9
     )
     val unitMap = mapOf(
-        '조' to 1_000_000_000_000.0,
-        '억' to 100_000_000.0,
-        '만' to 10_000.0,
-        '천' to 1_000.0,
-        '백' to 100.0,
-        '십' to 10.0
+        "조" to 1_000_000_000_000.0,
+        "억" to 100_000_000.0,
+        "만" to 10_000.0,
+        "천" to 1_000.0,
+        "백" to 100.0,
+        "십" to 10.0
     )
 
     var result = 0.0
@@ -265,10 +265,10 @@ fun parseKoreanNumber(raw: String): Double {
         val numVal = part.toDoubleOrNull()
         if (numVal != null) {
             currentSmall = numVal
-        } else if (part.length == 1 && smallMap.containsKey(part[0])) {
-            currentSmall = smallMap[part[0]]!!.toDouble()
-        } else if (part.length == 1 && unitMap.containsKey(part[0])) {
-            val unit = unitMap[part[0]]!!
+        } else if (smallMap.containsKey(part)) {
+            currentSmall = smallMap[part]!!.toDouble()
+        } else if (unitMap.containsKey(part)) {
+            val unit = unitMap[part]!!
             if (unit >= 100_000_000) {
                 currentSection += if (currentSmall == 0.0) 1.0 else currentSmall
                 result += currentSection * unit
@@ -283,3 +283,48 @@ fun parseKoreanNumber(raw: String): Double {
                 currentSection += (if (currentSmall == 0.0) 1.0 else currentSmall) * unit
                 currentSmall = 0.0
             }
+        }
+    }
+    result += currentSection + currentSmall
+    return if (result == 0.0) 1.0 else result
+}
+
+fun evaluateMathExpression(input: String): CalculationResult {
+    var s = input.replace(",", "")
+    s = s.replace("는 뭐야", "").replace("얼마야", "").replace("계산해줘", "").replace("는", "")
+    s = s.replace("원", "").replace("개", "").replace("명", "")
+
+    s = s.replace("곱하기", "*").replace("곱해", "*").replace("배", "*").replace("x", "*")
+    s = s.replace("더하기", "+").replace("더해", "+").replace("플러스", "+")
+    s = s.replace("빼기", "-").replace("마이너스", "-").replace("빼", "-")
+    s = s.replace("나누기", "/").replace("나눠", "/")
+
+    val opRegex = "[+\\-*/]".toRegex()
+    val opMatch = opRegex.find(s) ?: return CalculationResult("", "다시 말씀해 주세요", "수식을 이해하지 못했습니다.")
+
+    val op = opMatch.value
+    val parts = s.split(op)
+    if (parts.size >= 2) {
+        val num1 = parseKoreanNumber(parts[0])
+        val num2 = parseKoreanNumber(parts[1])
+
+        val ans = when (op) {
+            "+" -> num1 + num2
+            "-" -> num1 - num2
+            "*" -> num1 * num2
+            "/" -> if (num2 != 0.0) num1 / num2 else 0.0
+            else -> 0.0
+        }
+
+        val displayAns = if (ans % 1.0 == 0.0) String.format("%,d", ans.toLong()) else String.format("%.2f", ans)
+        val opSymbol = when (op) { "*" -> "×"; "/" -> "÷"; else -> op }
+
+        return CalculationResult(
+            formula = "${parts[0].trim()} $opSymbol ${parts[1].trim()} =",
+            result = displayAns,
+            voice = "정답은 ${displayAns}입니다."
+        )
+    }
+
+    return CalculationResult("", "계산 불가", "계산할 수 없습니다.")
+}
