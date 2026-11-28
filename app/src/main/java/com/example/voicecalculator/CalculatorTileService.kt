@@ -45,7 +45,7 @@ class CalculatorTileService : TileService() {
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(sp(14f))
-                            .setBold(true)
+                            .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
                             .setColor(argb(0xFF64B5F6.toInt()))
                             .build()
                     )
@@ -121,7 +121,7 @@ class CalculatorTileService : TileService() {
 
         val tile = TileBuilders.Tile.Builder()
             .setResourcesVersion("1")
-            .setTimeline(timeline)
+            .setTileTimeline(timeline)
             .setFreshnessIntervalMillis(0)
             .build()
 
