@@ -1,43 +1,158 @@
 package com.example.voicecalculator
 
-import android.app.Activity
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.material.Button
-import androidx.wear.compose.material.ButtonDefaults
-import androidx.wear.compose.material.Scaffold
-import androidx.wear.compose.material.Text
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.util.Locale
 import kotlin.math.*
 
-class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    private lateinit var tvTranscript: TextView
+    private lateinit var tvFormula: TextView
+    private lateinit var tvResult: TextView
+    private lateinit var btnMic: Button
+    private var isListening = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
 
-        setContent {
-            VoiceCalculatorApp(
-                onSpeak = { text -> speak(text) }
-            )
+        // 마이크 녹음 권한 확인
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+        }
+
+        // 인앱 음성인식기 초기화 (구글 팝업 화면 없음)
+        initSpeechRecognizer()
+
+        // 워치 맞춤 화면 레이아웃
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setPadding(30, 20, 30, 20)
+        }
+
+        tvTranscript = TextView(this).apply {
+            text = "마이크를 누르고 말하세요"
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+        }
+        layout.addView(tvTranscript)
+
+        tvFormula = TextView(this).apply {
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+        }
+        layout.addView(tvFormula)
+
+        tvResult = TextView(this).apply {
+            text = "0"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(0, 5, 0, 15)
+        }
+        layout.addView(tvResult)
+
+        btnMic = Button(this).apply {
+            text = "🎤"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#2563EB"))
+            setOnClickListener {
+                toggleListening()
+            }
+        }
+        layout.addView(btnMic, LinearLayout.LayoutParams(140, 140).apply { gravity = Gravity.CENTER })
+
+        setContentView(layout)
+    }
+
+    private fun initSpeechRecognizer() {
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        isListening = true
+                        btnMic.setBackgroundColor(Color.parseColor("#DC2626")) // 빨간색 (듣는 중)
+                        tvTranscript.text = "듣고 있어요..."
+                    }
+
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        isListening = false
+                        btnMic.setBackgroundColor(Color.parseColor("#2563EB")) // 파란색 복구
+                    }
+
+                    override fun onError(error: Int) {
+                        isListening = false
+                        btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
+                        tvTranscript.text = "다시 말씀해 주세요"
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        isListening = false
+                        btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val spokenText = matches?.firstOrNull()
+                        if (!spokenText.isNullOrBlank()) {
+                            tvTranscript.text = spokenText
+                            val (f, r, v) = processVoiceInput(spokenText)
+                            tvFormula.text = f
+                            tvResult.text = r
+                            tts?.speak(v, TextToSpeech.QUEUE_FLUSH, null, null)
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+            }
+        }
+    }
+
+    private fun toggleListening() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+            return
+        }
+
+        if (isListening) {
+            speechRecognizer?.stopListening()
+            isListening = false
+            btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
+        } else {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+            }
+            speechRecognizer?.startListening(intent)
         }
     }
 
@@ -47,112 +162,21 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun speak(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
-    }
-
     override fun onDestroy() {
+        speechRecognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
     }
 }
 
-@Composable
-fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
-    var transcript by remember { mutableStateOf("버튼을 누르고 말하세요") }
-    var formula by remember { mutableStateOf("") }
-    var resultText by remember { mutableStateOf("0") }
-
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spokenText.isNullOrBlank()) {
-                transcript = spokenText
-                val (calcFormula, calcResult, voiceMsg) = processVoiceInput(spokenText)
-                formula = calcFormula
-                resultText = calcResult
-                onSpeak(voiceMsg)
-            }
-        }
-    }
-
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0B0F19))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = transcript,
-                color = Color(0xFF94A3B8),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (formula.isNotEmpty()) {
-                    Text(
-                        text = formula,
-                        color = Color(0xFF64748B),
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = resultText,
-                    color = Color.White,
-                    fontSize = if (resultText.length > 8) 22.sp else 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Button(
-                onClick = {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "계산식을 말씀하세요")
-                    }
-                    speechLauncher.launch(intent)
-                },
-                modifier = Modifier.size(56.dp),
-                colors = ButtonDefaults.buttonColors(
-                    backgroundColor = Color(0xFF2563EB)
-                )
-            ) {
-                Text(text = "🎤", fontSize = 22.sp)
-            }
-        }
-    }
-}
-
-data class CalculationResult(
-    val formula: String,
-    val result: String,
-    val voice: String
-)
-
+data class CalculationResult(val formula: String, val result: String, val voice: String)
 const val PYEONG_TO_M2 = 3.305785
 
 fun processVoiceInput(input: String): CalculationResult {
     val text = input.trim()
 
+    // 1. 가로/세로 m 평수 계산 (예: "가로 4m 세로 3m 몇 평?")
     val whRegex = "(?:가로\\s*([0-9.]+|[가-힣]+).*?세로\\s*([0-9.]+|[가-힣]+))|(?:세로\\s*([0-9.]+|[가-힣]+).*?가로\\s*([0-9.]+|[가-힣]+))".toRegex()
     val whMatch = whRegex.find(text)
     if (whMatch != null) {
@@ -163,14 +187,11 @@ fun processVoiceInput(input: String): CalculationResult {
         if (w > 0 && h > 0) {
             val areaM2 = (w * h * 100).roundToInt() / 100.0
             val pyeong = (areaM2 / PYEONG_TO_M2 * 100).roundToInt() / 100.0
-            return CalculationResult(
-                formula = "가로 ${w}m × 세로 ${h}m (${areaM2}㎡)",
-                result = "${pyeong}평",
-                voice = "가로 ${w}미터 세로 ${h}미터는 ${areaM2} 제곱미터이며, 약 ${pyeong}평입니다."
-            )
+            return CalculationResult("가로 ${w}m × 세로 ${h}m (${areaM2}㎡)", "${pyeong}평", "가로 ${w}미터 세로 ${h}미터는 ${areaM2} 제곱미터이며, 약 ${pyeong}평입니다.")
         }
     }
 
+    // 2. 평수 ⇄ 제곱미터 변환
     if (text.contains("몇 평") || text.contains("몇평")) {
         val m2Regex = "([0-9.]+|[가-힣]+)\\s*(?:제곱미터|미터|헤베|m2|M2)".toRegex()
         val mMatch = m2Regex.find(text)
@@ -178,11 +199,7 @@ fun processVoiceInput(input: String): CalculationResult {
             val num = parseKoreanNumber(mMatch.groupValues[1])
             if (num > 0) {
                 val pyeong = (num / PYEONG_TO_M2 * 100).roundToInt() / 100.0
-                return CalculationResult(
-                    formula = "${num}㎡ ➔",
-                    result = "${pyeong}평",
-                    voice = "${num} 제곱미터는 약 ${pyeong}평입니다."
-                )
+                return CalculationResult("${num}㎡ ➔", "${pyeong}평", "${num} 제곱미터는 약 ${pyeong}평입니다.")
             }
         }
     } else {
@@ -192,15 +209,12 @@ fun processVoiceInput(input: String): CalculationResult {
             val num = parseKoreanNumber(pMatch.groupValues[1])
             if (num > 0) {
                 val m2 = (num * PYEONG_TO_M2 * 100).roundToInt() / 100.0
-                return CalculationResult(
-                    formula = "${num}평 ➔",
-                    result = "${m2}㎡",
-                    voice = "${num}평은 약 ${m2} 제곱미터입니다."
-                )
+                return CalculationResult("${num}평 ➔", "${m2}㎡", "${num}평은 약 ${m2} 제곱미터입니다.")
             }
         }
     }
 
+    // 3. 원 계산 (반지름, 지름)
     val radRegex = "(?:반지름|반경)\\s*([0-9.]+|[가-힣]+)".toRegex()
     val radMatch = radRegex.find(text)
     if (radMatch != null) {
@@ -208,11 +222,7 @@ fun processVoiceInput(input: String): CalculationResult {
         if (r > 0) {
             val area = (PI * r * r * 100).roundToInt() / 100.0
             val circum = (2 * PI * r * 100).roundToInt() / 100.0
-            return CalculationResult(
-                formula = "반지름 $r (둘레 $circum)",
-                result = "넓이 $area",
-                voice = "반지름 ${r}인 원의 넓이는 약 ${area}입니다."
-            )
+            return CalculationResult("반지름 $r (둘레 $circum)", "넓이 $area", "반지름 ${r}인 원의 넓이는 약 ${area}입니다.")
         }
     }
 
@@ -223,11 +233,7 @@ fun processVoiceInput(input: String): CalculationResult {
         if (d > 0) {
             val r = d / 2.0
             val area = (PI * r * r * 100).roundToInt() / 100.0
-            return CalculationResult(
-                formula = "지름 $d (반지름 $r)",
-                result = "넓이 $area",
-                voice = "지름 ${d}인 원의 반지름은 ${r}이며 넓이는 약 ${area}입니다."
-            )
+            return CalculationResult("지름 $d (반지름 $r)", "넓이 $area", "지름 ${d}인 원의 반지름은 ${r}이며 넓이는 약 ${area}입니다.")
         }
     }
 
