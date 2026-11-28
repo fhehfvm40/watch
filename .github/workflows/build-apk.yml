@@ -19,16 +19,14 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
-    - name: Configure Android SDK Licenses & Properties
+    - name: Configure Android SDK
       run: |
         mkdir -p $ANDROID_HOME/licenses
         echo "24333f8a6351dd797dd6ac4f7f4f50e1938a8a10" > $ANDROID_HOME/licenses/android-sdk-license
         echo "d56f5187479451eabf01fb78af6dfcb131a6481e" >> $ANDROID_HOME/licenses/android-sdk-license
-        echo "84831b9409646a918e30573bab4c9c91346d8abd" > $ANDROID_HOME/licenses/android-sdk-preview-license
-        echo "android.useAndroidX=true" >> gradle.properties
-        echo "android.nonTransitiveRClass=true" >> gradle.properties
+        echo "android.useAndroidX=true" > gradle.properties
 
-    - name: Setup App Dependencies
+    - name: Create Clean App Gradle
       run: |
         cat << 'EOF' > app/build.gradle
         plugins {
@@ -40,7 +38,7 @@ jobs:
             compileSdk 34
             defaultConfig {
                 applicationId 'com.example.voicecalculator'
-                minSdk 30
+                minSdk 28
                 targetSdk 34
                 versionCode 1
                 versionName '1.0'
@@ -53,142 +51,115 @@ jobs:
                 targetCompatibility JavaVersion.VERSION_17
             }
             kotlinOptions { jvmTarget = '17' }
-            buildFeatures { compose true }
-            composeOptions { kotlinCompilerExtensionVersion '1.5.8' }
         }
         dependencies {
             implementation 'androidx.core:core-ktx:1.12.0'
-            implementation 'androidx.activity:activity-compose:1.8.2'
-            implementation platform('androidx.compose:compose-bom:2024.02.00')
-            implementation 'androidx.compose.ui:ui'
-            implementation 'androidx.compose.foundation:foundation'
-            implementation 'androidx.compose.foundation:foundation-layout'
-            implementation 'androidx.wear.compose:compose-material:1.3.0'
-            implementation 'androidx.wear.compose:compose-foundation:1.3.0'
+            implementation 'androidx.appcompat:appcompat:1.6.1'
         }
         EOF
 
-    - name: Setup Watch UI Code
+    - name: Create Native Watch Activity
       run: |
         cat << 'EOF' > app/src/main/java/com/example/voicecalculator/MainActivity.kt
         package com.example.voicecalculator
 
         import android.app.Activity
         import android.content.Intent
+        import android.graphics.Color
+        import android.graphics.Typeface
         import android.os.Bundle
         import android.speech.RecognizerIntent
         import android.speech.tts.TextToSpeech
-        import androidx.activity.ComponentActivity
-        import androidx.activity.compose.rememberLauncherForActivityResult
-        import androidx.activity.compose.setContent
-        import androidx.activity.result.contract.ActivityResultContracts
-        import androidx.compose.foundation.background
-        import androidx.compose.foundation.clickable
-        import androidx.compose.foundation.layout.*
-        import androidx.compose.foundation.shape.CircleShape
-        import androidx.compose.runtime.*
-        import androidx.compose.ui.Alignment
-        import androidx.compose.ui.Modifier
-        import androidx.compose.ui.draw.clip
-        import androidx.compose.ui.graphics.Color
-        import androidx.compose.ui.text.font.FontWeight
-        import androidx.compose.ui.text.style.TextAlign
-        import androidx.compose.ui.unit.dp
-        import androidx.compose.ui.unit.sp
-        import androidx.wear.compose.material.Scaffold
-        import androidx.wear.compose.material.Text
+        import android.util.TypedValue
+        import android.view.Gravity
+        import android.widget.Button
+        import android.widget.LinearLayout
+        import android.widget.TextView
+        import androidx.appcompat.app.AppCompatActivity
         import java.util.Locale
         import kotlin.math.*
 
-        class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+        class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             private var tts: TextToSpeech? = null
+            private lateinit var tvTranscript: TextView
+            private lateinit var tvFormula: TextView
+            private lateinit var tvResult: TextView
+
             override fun onCreate(savedInstanceState: Bundle?) {
                 super.onCreate(savedInstanceState)
                 tts = TextToSpeech(this, this)
-                setContent {
-                    VoiceCalculatorApp(onSpeak = { text -> speak(text) })
+
+                val layout = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setBackgroundColor(Color.parseColor("#0B0F19"))
+                    setPadding(40, 40, 40, 40)
+                }
+
+                tvTranscript = TextView(this).apply {
+                    text = "버튼을 누르고 말하세요"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    gravity = Gravity.CENTER
+                }
+                layout.addView(tvTranscript)
+
+                tvFormula = TextView(this).apply {
+                    setTextColor(Color.parseColor("#64748B"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    gravity = Gravity.CENTER
+                }
+                layout.addView(tvFormula)
+
+                tvResult = TextView(this).apply {
+                    text = "0"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    setPadding(0, 10, 0, 20)
+                }
+                layout.addView(tvResult)
+
+                val btnMic = Button(this).apply {
+                    text = "🎤"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+                    setTextColor(Color.WHITE)
+                    setBackgroundColor(Color.parseColor("#2563EB"))
+                    setOnClickListener {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "계산식을 말씀하세요")
+                        }
+                        startActivityForResult(intent, 100)
+                    }
+                }
+                layout.addView(btnMic, LinearLayout.LayoutParams(160, 160).apply { gravity = Gravity.CENTER })
+
+                setContentView(layout)
+            }
+
+            override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                super.onActivityResult(requestCode, resultCode, data)
+                if (requestCode == 100 && resultCode == Activity.RESULT_OK) {
+                    val spokenText = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                    if (!spokenText.isNullOrBlank()) {
+                        tvTranscript.text = spokenText
+                        val (f, r, v) = processVoiceInput(spokenText)
+                        tvFormula.text = f
+                        tvResult.text = r
+                        tts?.speak(v, TextToSpeech.QUEUE_FLUSH, null, null)
+                    }
                 }
             }
+
             override fun onInit(status: Int) {
                 if (status == TextToSpeech.SUCCESS) { tts?.language = Locale.KOREAN }
             }
-            private fun speak(text: String) {
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, null)
-            }
+
             override fun onDestroy() {
                 tts?.stop(); tts?.shutdown(); super.onDestroy()
-            }
-        }
-
-        @Composable
-        fun VoiceCalculatorApp(onSpeak: (String) -> Unit) {
-            var transcript by remember { mutableStateOf("버튼을 누르고 말하세요") }
-            var formula by remember { mutableStateOf("") }
-            var resultText by remember { mutableStateOf("0") }
-
-            val speechLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.StartActivityForResult()
-            ) { result ->
-                if (result.resultCode == Activity.RESULT_OK) {
-                    val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-                    if (!spokenText.isNullOrBlank()) {
-                        transcript = spokenText
-                        val (calcFormula, calcResult, voiceMsg) = processVoiceInput(spokenText)
-                        formula = calcFormula
-                        resultText = calcResult
-                        onSpeak(voiceMsg)
-                    }
-                }
-            }
-
-            Scaffold(modifier = Modifier.fillMaxSize().background(Color(0xFF0B0F19))) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = transcript,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (formula.isNotEmpty()) {
-                            Text(text = formula, color = Color(0xFF64748B), fontSize = 11.sp, textAlign = TextAlign.Center)
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = resultText,
-                            color = Color.White,
-                            fontSize = if (resultText.length > 8) 20.sp else 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF2563EB))
-                            .clickable {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "계산식을 말씀하세요")
-                                }
-                                speechLauncher.launch(intent)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "🎤", fontSize = 24.sp)
-                    }
-                }
             }
         }
 
@@ -247,81 +218,4 @@ jobs:
                 val d = parseKoreanNumber(diaMatch.groupValues[1])
                 if (d > 0) {
                     val r = d / 2.0
-                    val area = (PI * r * r * 100).roundToInt() / 100.0
-                    return CalculationResult("지름 $d (반지름 $r)", "넓이 $area", "지름 ${d}인 원의 반지름은 ${r}이며 넓이는 약 ${area}입니다.")
-                }
-            }
-            return evaluateMathExpression(text)
-        }
-
-        fun parseKoreanNumber(raw: String): Double {
-            var s = raw.replace(",", "").trim()
-            s.toDoubleOrNull()?.let { return it }
-            val smallMap = mapOf('영' to 0, '공' to 0, '일' to 1, '하나' to 1, '이' to 2, '둘' to 2, '삼' to 3, '셋' to 3, '사' to 4, '넷' to 4, '오' to 5, '육' to 6, '칠' to 7, '팔' to 8, '구' to 9)
-            val unitMap = mapOf('조' to 1_000_000_000_000.0, '억' to 100_000_000.0, '만' to 10_000.0, '천' to 1_000.0, '백' to 100.0, '십' to 10.0)
-            var result = 0.0; var currentSmall = 0.0; var currentSection = 0.0
-            val regex = "([0-9.]+|[가-힣])".toRegex()
-            for (m in regex.findAll(s)) {
-                val part = m.value
-                val numVal = part.toDoubleOrNull()
-                if (numVal != null) { currentSmall = numVal }
-                else if (part.length == 1 && smallMap.containsKey(part[0])) { currentSmall = smallMap[part[0]]!!.toDouble() }
-                else if (part.length == 1 && unitMap.containsKey(part[0])) {
-                    val unit = unitMap[part[0]]!!
-                    if (unit >= 10_000.0) {
-                        currentSection += if (currentSmall == 0.0) 1.0 else currentSmall
-                        result += currentSection * unit
-                        currentSection = 0.0; currentSmall = 0.0
-                    } else {
-                        currentSection += (if (currentSmall == 0.0) 1.0 else currentSmall) * unit
-                        currentSmall = 0.0
-                    }
-                }
-            }
-            result += currentSection + currentSmall
-            return if (result == 0.0) 1.0 else result
-        }
-
-        fun evaluateMathExpression(input: String): CalculationResult {
-            var s = input.replace(",", "").replace("는 뭐야", "").replace("얼마야", "").replace("계산해줘", "").replace("는", "")
-            s = s.replace("원", "").replace("개", "").replace("명", "")
-            s = s.replace("곱하기", "*").replace("곱해", "*").replace("배", "*").replace("x", "*")
-            s = s.replace("더하기", "+").replace("더해", "+").replace("플러스", "+")
-            s = s.replace("빼기", "-").replace("마이너스", "-").replace("빼", "-")
-            s = s.replace("나누기", "/").replace("나눠", "/")
-            val opRegex = "[+\\-*/]".toRegex()
-            val opMatch = opRegex.find(s) ?: return CalculationResult("", "다시 말씀해 주세요", "수식을 이해하지 못했습니다.")
-            val op = opMatch.value
-            val parts = s.split(op)
-            if (parts.size >= 2) {
-                val num1 = parseKoreanNumber(parts[0])
-                val num2 = parseKoreanNumber(parts[1])
-                val ans = when (op) {
-                    "+" -> num1 + num2
-                    "-" -> num1 - num2
-                    "*" -> num1 * num2
-                    "/" -> if (num2 != 0.0) num1 / num2 else 0.0
-                    else -> 0.0
-                }
-                val displayAns = if (ans % 1.0 == 0.0) String.format("%,d", ans.toLong()) else String.format("%.2f", ans)
-                val opSymbol = when (op) { "*" -> "×"; "/" -> "÷"; else -> op }
-                return CalculationResult("${parts[0].trim()} $opSymbol ${parts[1].trim()} =", displayAns, "정답은 ${displayAns}입니다.")
-            }
-            return CalculationResult("", "계산 불가", "계산할 수 없습니다.")
-        }
-        EOF
-
-    - name: Install Gradle 8.4
-      run: |
-        wget -q https://services.gradle.org/distributions/gradle-8.4-bin.zip
-        unzip -q gradle-8.4-bin.zip
-        echo "$(pwd)/gradle-8.4/bin" >> $GITHUB_PATH
-
-    - name: Build Debug APK
-      run: gradle assembleDebug --no-daemon
-
-    - name: Upload APK to Artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: VoiceCalculator-Watch-APK
-        path: app/build/outputs/apk/debug/app-debug.apk
+                    val area = (PI * r * r * 100).roundToInt() / 100.
