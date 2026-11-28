@@ -3,92 +3,65 @@ package com.example.voicecalculator
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.wear.compose.material.Scaffold
+import androidx.wear.compose.material.Text
 import java.util.Locale
 import kotlin.math.*
 
-class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
 
-    private lateinit var tvTranscript: TextView
-    private lateinit var tvFormula: TextView
-    private lateinit var tvResult: TextView
-    private lateinit var btnMic: Button
-    private var isListening = false
+    // 상태 관리용 State
+    private var transcriptState = mutableStateOf("마이크를 누르고 말하세요")
+    private var formulaState = mutableStateOf("")
+    private var resultState = mutableStateOf("0")
+    private var isListeningState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
 
-        // 마이크 녹음 권한 확인
+        // 마이크 권한 요청
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
         }
 
-        // 인앱 음성인식기 초기화 (구글 팝업 화면 없음)
+        // 구글 팝업 없는 인앱 음성 인식기 초기화
         initSpeechRecognizer()
 
-        // 워치 맞춤 화면 레이아웃
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#0B0F19"))
-            setPadding(30, 20, 30, 20)
+        setContent {
+            VoiceCalculatorApp(
+                transcript = transcriptState.value,
+                formula = formulaState.value,
+                resultText = resultState.value,
+                isListening = isListeningState.value,
+                onMicClick = { toggleListening() }
+            )
         }
-
-        tvTranscript = TextView(this).apply {
-            text = "마이크를 누르고 말하세요"
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            gravity = Gravity.CENTER
-        }
-        layout.addView(tvTranscript)
-
-        tvFormula = TextView(this).apply {
-            setTextColor(Color.parseColor("#64748B"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            gravity = Gravity.CENTER
-        }
-        layout.addView(tvFormula)
-
-        tvResult = TextView(this).apply {
-            text = "0"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(0, 5, 0, 15)
-        }
-        layout.addView(tvResult)
-
-        btnMic = Button(this).apply {
-            text = "🎤"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#2563EB"))
-            setOnClickListener {
-                toggleListening()
-            }
-        }
-        layout.addView(btnMic, LinearLayout.LayoutParams(140, 140).apply { gravity = Gravity.CENTER })
-
-        setContentView(layout)
     }
 
     private fun initSpeechRecognizer() {
@@ -96,9 +69,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
-                        isListening = true
-                        btnMic.setBackgroundColor(Color.parseColor("#DC2626")) // 빨간색 (듣는 중)
-                        tvTranscript.text = "듣고 있어요..."
+                        isListeningState.value = true
+                        transcriptState.value = "듣고 있어요..."
                     }
 
                     override fun onBeginningOfSpeech() {}
@@ -106,26 +78,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
-                        isListening = false
-                        btnMic.setBackgroundColor(Color.parseColor("#2563EB")) // 파란색 복구
+                        isListeningState.value = false
                     }
 
                     override fun onError(error: Int) {
-                        isListening = false
-                        btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
-                        tvTranscript.text = "다시 말씀해 주세요"
+                        isListeningState.value = false
+                        transcriptState.value = "다시 말씀해 주세요"
                     }
 
                     override fun onResults(results: Bundle?) {
-                        isListening = false
-                        btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
+                        isListeningState.value = false
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val spokenText = matches?.firstOrNull()
                         if (!spokenText.isNullOrBlank()) {
-                            tvTranscript.text = spokenText
+                            transcriptState.value = spokenText
                             val (f, r, v) = processVoiceInput(spokenText)
-                            tvFormula.text = f
-                            tvResult.text = r
+                            formulaState.value = f
+                            resultState.value = r
                             tts?.speak(v, TextToSpeech.QUEUE_FLUSH, null, null)
                         }
                     }
@@ -143,10 +112,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        if (isListening) {
+        if (isListeningState.value) {
             speechRecognizer?.stopListening()
-            isListening = false
-            btnMic.setBackgroundColor(Color.parseColor("#2563EB"))
+            isListeningState.value = false
         } else {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -167,6 +135,72 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
+    }
+}
+
+@Composable
+fun VoiceCalculatorApp(
+    transcript: String,
+    formula: String,
+    resultText: String,
+    isListening: Boolean,
+    onMicClick: () -> Unit
+) {
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0B0F19))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = transcript,
+                color = if (isListening) Color(0xFFEF4444) else Color(0xFF94A3B8),
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (formula.isNotEmpty()) {
+                    Text(
+                        text = formula,
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = resultText,
+                    color = Color.White,
+                    fontSize = if (resultText.length > 8) 20.sp else 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            // 원형 마이크 버튼 (듣는 중일 때 빨간색으로 변경, 구글 화면 안 뜸)
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(if (isListening) Color(0xFFDC2626) else Color(0xFF2563EB))
+                    .clickable { onMicClick() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "🎤", fontSize = 24.sp)
+            }
+        }
     }
 }
 
