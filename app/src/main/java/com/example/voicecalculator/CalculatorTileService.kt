@@ -46,7 +46,7 @@ class CalculatorTileService : TileService() {
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(sp(14f))
                             .setWeight(LayoutElementBuilders.FONT_WEIGHT_BOLD)
-                            .setColor(argb(0xFF64B5F6.toInt()))
+                            .setColor(argb(0xFF93C5FD.toInt()))
                             .build()
                     )
                     .build()
@@ -56,30 +56,35 @@ class CalculatorTileService : TileService() {
             )
             .addContent(
                 LayoutElementBuilders.Box.Builder()
-                    .setWidth(dp(68f))
-                    .setHeight(dp(68f))
+                    .setWidth(dp(72f))
+                    .setHeight(dp(72f))
+                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                     .setModifiers(
                         ModifiersBuilders.Modifiers.Builder()
                             .setBackground(
                                 ModifiersBuilders.Background.Builder()
-                                    .setColor(argb(0xFF1E88E5.toInt()))
+                                    .setColor(argb(0xFF2563EB.toInt()))
                                     .setCorner(
                                         ModifiersBuilders.Corner.Builder()
-                                            .setRadius(dp(34f))
+                                            .setRadius(dp(36f))
                                             .build()
                                     )
+                                    .build()
+                            )
+                            .setBorder(
+                                ModifiersBuilders.Border.Builder()
+                                    .setWidth(dp(3f))
+                                    .setColor(argb(0x5593C5FD.toInt()))
                                     .build()
                             )
                             .build()
                     )
                     .addContent(
-                        LayoutElementBuilders.Text.Builder()
-                            .setText("🎙️")
-                            .setFontStyle(
-                                LayoutElementBuilders.FontStyle.Builder()
-                                    .setSize(sp(32f))
-                                    .build()
-                            )
+                        LayoutElementBuilders.Image.Builder()
+                            .setResourceId("ic_mic")
+                            .setWidth(dp(36f))
+                            .setHeight(dp(36f))
                             .build()
                     )
                     .build()
@@ -93,7 +98,7 @@ class CalculatorTileService : TileService() {
                     .setFontStyle(
                         LayoutElementBuilders.FontStyle.Builder()
                             .setSize(sp(12f))
-                            .setColor(argb(0xFFAAAAAA.toInt()))
+                            .setColor(argb(0xFF94A3B8.toInt()))
                             .build()
                     )
                     .build()
@@ -107,6 +112,8 @@ class CalculatorTileService : TileService() {
                         LayoutElementBuilders.Box.Builder()
                             .setWidth(DimensionBuilders.expand())
                             .setHeight(DimensionBuilders.expand())
+                            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
                             .setModifiers(rootModifier)
                             .addContent(layout)
                             .build()
@@ -120,7 +127,7 @@ class CalculatorTileService : TileService() {
             .build()
 
         val tile = TileBuilders.Tile.Builder()
-            .setResourcesVersion("1")
+            .setResourcesVersion("2")
             .setTileTimeline(timeline)
             .setFreshnessIntervalMillis(0)
             .build()
@@ -130,7 +137,17 @@ class CalculatorTileService : TileService() {
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> {
         val resources = ResourceBuilders.Resources.Builder()
-            .setVersion("1")
+            .setVersion("2")
+            .addIdToImageMapping(
+                "ic_mic",
+                ResourceBuilders.ImageResource.Builder()
+                    .setAndroidResourceByResId(
+                        ResourceBuilders.AndroidImageResourceByResId.Builder()
+                            .setResourceId(R.drawable.ic_mic)
+                            .build()
+                    )
+                    .build()
+            )
             .build()
         return Futures.immediateFuture(resources)
     }
